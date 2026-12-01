@@ -31,7 +31,7 @@ export type UnpaidItem = {
   vat: number
   total: number
   dueDate: string | null
-  /** 지급일이 오늘 이전 = 늦은 것. false면 아직 지급일 전(정상) */
+  /** 지급일이 오늘 이전(또는 지급일 없음) = 늦은 것 */
   overdue: boolean
 }
 
@@ -41,13 +41,15 @@ export type PartyUnpaid = {
   supply: number
   vat: number
   total: number
-  /** 지급일이 지난 것만의 합계 */
-  overdueTotal: number
+  /** 아직 지급일 전이라 목록에서 뺀 건 (정상 일정) */
+  notDueCount: number
 }
 
 /**
- * 상대방별 미지급 커미션. 금화·나성만 — 다른 거래처 커미션(화림 수취 등)이 섞이면
- * "1/3 안 준 돈" 합계가 틀린다.
+ * 상대방별 미지급 커미션 — 지급일이 지났는데 안 준 것만. 금화·나성만 — 다른 거래처
+ * 커미션(화림 수취 등)이 섞이면 "1/3 안 준 돈" 합계가 틀린다.
+ * 지급일 전 건(이번 달 소괴탄·분탄·AL30 등)은 정상 일정이라 정산 대상이 아니다(사용자 확인 2026-12-01).
+ * 지급일이 없는 건은 언제 줘야 할지 모르므로 안 준 것으로 본다.
  */
 export function groupUnpaidCommissions(
   rows: UnpaidCommissionRow[],
@@ -55,7 +57,7 @@ export function groupUnpaidCommissions(
   today: string,
 ): PartyUnpaid[] {
   return COMMISSION_PARTIES.map(party => {
-    const items = rows
+    const all = rows
       .filter(r => r.to_company === party)
       .map(r => ({
         id: r.id,
@@ -65,17 +67,19 @@ export function groupUnpaidCommissions(
         vat: Number(r.vat_amount),
         total: Number(r.total_amount),
         dueDate: r.payment_due_date,
-        overdue: r.payment_due_date !== null && r.payment_due_date < today,
+        overdue: r.payment_due_date === null || r.payment_due_date < today,
       }))
+    const items = all
+      .filter(i => i.overdue)
       .sort((a, b) => a.yearMonth.localeCompare(b.yearMonth) || a.productLabel.localeCompare(b.productLabel))
-    const sum = (f: (i: UnpaidItem) => number, list = items) => list.reduce((s, i) => s + f(i), 0)
+    const sum = (f: (i: UnpaidItem) => number) => items.reduce((s, i) => s + f(i), 0)
     return {
       party,
       items,
       supply: sum(i => i.supply),
       vat: sum(i => i.vat),
       total: sum(i => i.total),
-      overdueTotal: sum(i => i.total, items.filter(i => i.overdue)),
+      notDueCount: all.length - items.length,
     }
   })
 }

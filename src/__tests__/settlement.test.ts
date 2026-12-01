@@ -17,13 +17,12 @@ describe('groupUnpaidCommissions', () => {
 
   it('금화·나성만, 항상 두 상대방 모두', () => {
     expect(out.map(p => p.party)).toEqual(['금화', '(주)나성'])
-    expect(out[0].items.map(i => i.id)).toEqual(['a', 'c'])
+    expect(out[0].items.map(i => i.id)).toEqual(['a'])
     expect(out[1].items.map(i => i.id)).toEqual(['b'])
   })
-  it('합계와 지급일 지난 것 합계를 구분', () => {
-    expect(out[0].total).toBe(64_882 + 110)
-    expect(out[0].overdueTotal).toBe(64_882)
-    expect(out[0].items.find(i => i.id === 'c')!.overdue).toBe(false)
+  it('지급일 전 건은 정상 일정 — 목록·합계에서 빼고 건수만', () => {
+    expect(out[0].total).toBe(64_882)
+    expect(out[0].notDueCount).toBe(1)
   })
 })
 

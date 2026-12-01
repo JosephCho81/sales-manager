@@ -15,6 +15,18 @@ export type CarryView = YearEndCarry & {
   invoice: { yearMonth: string; dueDate: string | null; isPaid: boolean; paidAt: string | null } | null
 }
 
+/** 금화·나성 카드의 열 너비를 같게 — 품목명 길이에 따라 열이 흔들리지 않게 */
+function ColWidths() {
+  return (
+    <colgroup>
+      <col className="w-[22%]" />
+      <col className="w-[30%]" />
+      <col className="w-[24%]" />
+      <col className="w-[24%]" />
+    </colgroup>
+  )
+}
+
 export default function SettlementClient({ year, parties, carry, today }: {
   year: string
   parties: PartyUnpaid[]
@@ -58,7 +70,7 @@ export default function SettlementClient({ year, parties, carry, today }: {
       <section className="mb-8">
         <div className="mb-2 flex items-end gap-3">
           <h2 className="text-sm font-bold text-gray-800">금화·나성 미지급 커미션</h2>
-          <span className="text-xs text-gray-400">{year}년 결제 일정 기준, 결제 완료 안 된 커미션 계산서</span>
+          <span className="text-xs text-gray-400">{year}년 결제 일정 기준, 지급일이 지났는데 결제 완료 안 된 커미션 계산서</span>
           {canEdit && (
             <label className="ml-auto text-xs text-gray-500">
               지급일{' '}
@@ -67,18 +79,20 @@ export default function SettlementClient({ year, parties, carry, today }: {
             </label>
           )}
         </div>
-        <div className="grid gap-4 md:grid-cols-2">
+        {/* 두 카드의 높이·열 너비를 맞춘다 — 행 수가 달라도 합계 줄과 버튼이 같은 높이에 온다 */}
+        <div className="grid gap-4 md:grid-cols-2 items-stretch">
           {parties.map(p => (
-            <div key={p.party} className="card p-4">
+            <div key={p.party} className="card p-4 flex flex-col">
               <div className="flex items-baseline gap-2">
                 <p className="font-bold text-gray-900">{p.party}</p>
                 <p className="ml-auto tabular-nums font-bold text-gray-900">{fmtKrw(p.total)}</p>
               </div>
-              {p.items.length === 0 ? (
-                <p className="mt-2 text-sm text-gray-400">미지급 없음</p>
-              ) : (
-                <>
-                  <table className="mt-2 w-full text-sm">
+              <div className="flex-1">
+                {p.items.length === 0 ? (
+                  <p className="mt-2 text-sm text-gray-400">미지급 없음</p>
+                ) : (
+                  <table className="mt-2 w-full table-fixed text-sm">
+                    <ColWidths />
                     <thead>
                       <tr className="text-xs text-gray-400">
                         <th className="text-left font-normal">결제월</th>
@@ -91,33 +105,33 @@ export default function SettlementClient({ year, parties, carry, today }: {
                       {p.items.map(i => (
                         <tr key={i.id} className="border-t border-gray-100">
                           <td className="py-1 tabular-nums">{i.yearMonth}</td>
-                          <td className="py-1">
-                            {i.productLabel}
-                            {!i.overdue && <span className="ml-1 text-xs text-gray-400">지급일 전</span>}
-                          </td>
+                          <td className="py-1 truncate">{i.productLabel}</td>
                           <td className="py-1 text-right tabular-nums">{fmtKrw(i.supply)}</td>
                           <td className="py-1 text-right tabular-nums">{fmtKrw(i.total)}</td>
                         </tr>
                       ))}
                     </tbody>
-                    <tfoot>
-                      <tr className="border-t border-gray-300 font-bold">
-                        <td className="py-1" colSpan={2}>합계</td>
-                        <td className="py-1 text-right tabular-nums">{fmtKrw(p.supply)}</td>
-                        <td className="py-1 text-right tabular-nums">{fmtKrw(p.total)}</td>
-                      </tr>
-                    </tfoot>
                   </table>
-                  {p.overdueTotal !== p.total && (
-                    <p className="mt-1 text-xs text-gray-400">지급일 지난 것 {fmtKrw(p.overdueTotal)}</p>
-                  )}
-                  {canEdit && (
-                    <button onClick={() => pay(p)} disabled={busy !== null}
-                      className="mt-3 w-full rounded border border-gray-300 py-1.5 text-sm hover:bg-gray-50 disabled:opacity-50">
-                      {busy === p.party ? '처리 중…' : `${p.items.length}건 ${paidDate} 지급 완료 처리`}
-                    </button>
-                  )}
-                </>
+                )}
+              </div>
+              <table className="mt-2 w-full table-fixed text-sm">
+                <ColWidths />
+                <tbody>
+                  <tr className="border-t border-gray-300 font-bold">
+                    <td className="py-1" colSpan={2}>합계 {p.items.length}건</td>
+                    <td className="py-1 text-right tabular-nums">{fmtKrw(p.supply)}</td>
+                    <td className="py-1 text-right tabular-nums">{fmtKrw(p.total)}</td>
+                  </tr>
+                </tbody>
+              </table>
+              <p className="mt-1 h-4 text-xs text-gray-400">
+                {p.notDueCount > 0 ? `지급일 전 ${p.notDueCount}건은 정상 일정이라 제외` : ''}
+              </p>
+              {canEdit && (
+                <button onClick={() => pay(p)} disabled={busy !== null || p.items.length === 0}
+                  className="mt-3 w-full rounded border border-gray-300 py-1.5 text-sm hover:bg-gray-50 disabled:opacity-50">
+                  {busy === p.party ? '처리 중…' : `${p.items.length}건 ${paidDate} 지급 완료 처리`}
+                </button>
               )}
             </div>
           ))}
