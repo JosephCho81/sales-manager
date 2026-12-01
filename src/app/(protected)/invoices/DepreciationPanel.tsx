@@ -70,6 +70,7 @@ export default function DepreciationPanel({
   const [amount, setAmount]     = useState('')
   const [memo, setMemo]         = useState('')
   const [vat, setVat]           = useState('')
+  const [separate, setSeparate] = useState(false)
   const [editId, setEditId]     = useState<string | null>(null)
   // 수정 시작 시점의 updated_at — 그 사이 누가 감가를 바꿨으면 저장을 거부한다
   const [editUpdatedAt, setEditUpdatedAt] = useState<string | null>(null)
@@ -107,7 +108,7 @@ export default function DepreciationPanel({
   function reset() {
     setEditId(null); setEditUpdatedAt(null)
     setPid(firstPid); setTarget('')
-    setYm(''); setCostYm(''); setAmount(''); setMemo(''); setVat('')
+    setYm(''); setCostYm(''); setAmount(''); setMemo(''); setVat(''); setSeparate(false)
   }
 
   function startEdit(d: MonthlyDepreciation) {
@@ -120,6 +121,7 @@ export default function DepreciationPanel({
     setAmount(String(Number(d.amount)))
     setMemo(d.memo ?? '')
     setVat(d.cost_vat_actual == null ? '' : String(Number(d.cost_vat_actual)))
+    setSeparate(!!d.cost_separate)
     setError(null)
   }
 
@@ -158,6 +160,7 @@ export default function DepreciationPanel({
       // 반영 위치는 서버가 품목 규칙으로 정한다. 회수월은 규칙이 허용하는 품목에서만 쓰인다
       cost_deduct_ym: formPolicy?.costMonthChosen ? effCostYm : null,
       cost_vat_actual: vat,
+      cost_separate: formPolicy?.costSeparateChoosable ? separate : false,
     })
   }
 
@@ -209,7 +212,7 @@ export default function DepreciationPanel({
                     </div>
                   </dl>
                   <p className="mt-2 text-xs text-gray-400">
-                    계산서에 반영되지 않는 금액입니다. 연말에 별도 명목으로 한 번에 발행하세요.
+                    그해 12월분 소괴탄 렘코 매입 계산서에서 &lsquo;감가&rsquo;로 자동 차감됩니다(렘코 지시).
                   </p>
                 </div>
               ))}
@@ -282,6 +285,13 @@ export default function DepreciationPanel({
                     <input type="month" value={effCostYm} onChange={e => setCostYm(e.target.value)}
                       className="border border-gray-300 rounded-md px-2 py-1.5 text-sm" />
                   </div>
+                )}
+                {/* 매입 계산서 발행 뒤에 들어온 감가 — 매입처에 감가 계산서를 따로 발행하는 품목(포스코 AL-30)만 */}
+                {formPolicy?.costSeparateChoosable && (
+                  <label className="flex items-center gap-1.5 text-xs text-gray-600 pb-2">
+                    <input type="checkbox" checked={separate} onChange={e => setSeparate(e.target.checked)} />
+                    {formPolicy.costParty}에 별도 감가 계산서 발행
+                  </label>
                 )}
                 {/* 매입 계산서를 건드리지 않는 품목(소괴탄)은 실물 세액을 넣을 계산서가 없다 */}
                 {formPolicy?.costParty && (

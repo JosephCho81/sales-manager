@@ -1031,3 +1031,78 @@ describe('generateInvoices 월별 감가 라우팅', () => {
     })
   })
 })
+
+// ── 포스코 AL-30 (2026-11 테스트 물량 실물 기준) ─────────────────
+describe('genPoscoAL30 — 2026-11 실물 계산서와 원 단위 일치', () => {
+  const posco = makeDelivery({
+    id: 'p1', product_name: 'POSCO_AL30', product_id: 'posco', year_month: '2026-11',
+    delivery_date: '2026-11-30', quantity_kg: 90_060,
+    contract: { sell_price: 305_000, cost_price: 290_000, currency: 'KRW', reference_exchange_rate: null },
+  })
+  const dep = (amount: number, cost_separate = false) => ({
+    product_id: 'posco', year_month: '2026-11', amount,
+    sales_deduct_ym: '2026-11', cost_deduct_ym: '2026-11', cost_separate,
+  })
+  const deps = [dep(322_460), dep(304_259), dep(1_151_192, true)]
+  const rows = generateInvoices([posco], '2026-11', deps)
+  const pick = (from: string, to: string) => rows.filter(r => r.from_company === from && r.to_company === to)
+
+  it('매출 정방향 총액 27,468,300', () => {
+    const [s] = pick('포스코', '(주)한국에이원')
+    expect(s.invoice_type).toBe('sales')
+    expect(s.supply_amount).toBe(27_468_300)
+  })
+  it('포스코 감가 계산서 3장 = 1,777,911', () => {
+    const d = pick('(주)한국에이원', '포스코')
+    expect(d).toHaveLength(3)
+    expect(d.reduce((s, r) => s + r.supply_amount, 0)).toBe(1_777_911)
+  })
+  it('대성 매입 = 감가 2건 차감 25,490,681 / 총 28,039,749', () => {
+    const [c] = pick('(주)한국에이원', '대성금속')
+    expect(c.supply_amount).toBe(25_490_681)
+    expect(c.total_amount).toBe(28_039_749)
+  })
+  it('매입 발행 뒤 감가는 한국에이원→대성 별도 계산서 1,151,192', () => {
+    const s = pick('대성금속', '(주)한국에이원')
+    expect(s).toHaveLength(1)
+    expect(s[0].supply_amount).toBe(1_151_192)
+  })
+  it('커미션 = 마진 1,350,900의 1/3 — 감가와 무관', () => {
+    const comm = rows.filter(r => r.invoice_type === 'commission')
+    expect(comm.map(r => [r.to_company, r.supply_amount])).toEqual([['금화', 450_300], ['(주)나성', 450_300]])
+  })
+  it('회수월이 납품월과 다른 감가는 거부 — 마진이 달을 넘어 움직이는 규칙은 없다', () => {
+    expect(() => generateInvoices([posco], '2026-11', [{ ...dep(1000), cost_deduct_ym: '2027-01' }])).toThrow()
+  })
+})
+
+// ── 렘코 연말 정리 (12월분 소괴탄 렘코 매입에서 '감가' 차감) ─────────
+describe('렘코 연말 정리', () => {
+  const dec = makeDelivery({
+    product_name: 'SOGGAE', product_id: 'soggae', year_month: '2026-12', quantity_kg: 100_000,
+    contract: { sell_price: 400_000, cost_price: 390_000, currency: 'KRW', reference_exchange_rate: null },
+  })
+  const carryRows = [
+    { amount: 919_791, year_month: '2026-11', productName: 'SOGGAE' },
+    { amount: 237_262, year_month: '2026-07', productName: 'BUNTAN' },
+    { amount: 999_999, year_month: '2025-12', productName: 'SOGGAE' }, // 다른 해 — 제외
+  ]
+
+  it('12월분 렘코 매입에서 소괴탄 − 분탄 순액 차감, 커미션 불변', () => {
+    const rows = generateInvoices([dec], '2027-01', [], carryRows)
+    const remco = rows.find(r => r.to_company === '렘코')!
+    expect(remco.supply_amount).toBe(39_000_000 - 682_529)
+    expect(remco.memo).toContain("'감가'")
+    const plain = generateInvoices([dec], '2027-01', [], [])
+    const comm = (rs: typeof rows) => rs.filter(r => r.invoice_type === 'commission').map(r => r.supply_amount)
+    expect(comm(rows)).toEqual(comm(plain))
+  })
+  it('12월분 소괴탄인데 정리 금액 조회가 빠지면 throw — 정리 없는 계산서가 조용히 나가지 않게', () => {
+    expect(() => generateInvoices([dec], '2027-01', [])).toThrow()
+  })
+  it('11월분 소괴탄은 정리 금액이 없어도 그대로', () => {
+    const nov = { ...dec, year_month: '2026-11' }
+    const remco = generateInvoices([nov], '2026-12', []).find(r => r.to_company === '렘코')!
+    expect(remco.supply_amount).toBe(39_000_000)
+  })
+})

@@ -118,7 +118,7 @@ function computeDrift(
     const mapped = mapDeliveries(inputs.deliveries, inputs.fxRates)
     if (mapped.length === 0 && inputs.commissions.length === 0) return null
     const generated = [
-      ...generateInvoices(mapped, yearMonth, inputs.monthlyDeps),
+      ...generateInvoices(mapped, yearMonth, inputs.monthlyDeps, inputs.carryRows),
       ...generateCommissionInvoices(inputs.commissions, yearMonth),
     ]
     const nameOf = new Map(products.map(p => [p.id, p.display_name ?? p.name]))

@@ -13,6 +13,7 @@ const navGroups: { title?: string; items: { href: string; label: string; icon: s
     { href: '/invoices',    label: '결제 일정 관리',    icon: '🧾' },
     { href: '/commission',  label: '커미션 관리',       icon: '💰' },
     { href: '/expenses',    label: '비용 정산',         icon: '🧮' },
+    { href: '/settlement',  label: '연간 정산',         icon: '📒' },
   ] },
   { title: '기준 정보', items: [
     { href: '/contracts',   label: '낙찰 단가 관리',    icon: '📋' },

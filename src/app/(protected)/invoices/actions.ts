@@ -42,7 +42,7 @@ export async function regenerateInvoices(
   }
 
   const rows = [
-    ...generateInvoices(mapped, yearMonth, inputs.monthlyDeps),
+    ...generateInvoices(mapped, yearMonth, inputs.monthlyDeps, inputs.carryRows),
     ...generateCommissionInvoices(inputs.commissions, yearMonth),
   ]
   if (rows.length === 0) {

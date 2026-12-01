@@ -105,4 +105,4 @@ export type ChangeAnalysisResult = {
   prevToYM: string
 }
 
-export const PRODUCT_ORDER = ['AL35B', 'AL65B', 'SOGGAE', 'BUNTAN', 'FESI75', 'FESI60', 'AL30']
+export const PRODUCT_ORDER = ['AL35B', 'AL65B', 'SOGGAE', 'BUNTAN', 'FESI75', 'FESI60', 'AL30', 'POSCO_AL30']

@@ -22,6 +22,7 @@ const CHECKS: { migration: string; table: string; column: string }[] = [
   { migration: '020 실물대사',    table: 'invoice_instructions',  column: 'actual_supply_amount' },
   { migration: '024 감가대상일',  table: 'monthly_depreciations', column: 'target_delivery_date' },
   { migration: '025 거래처정보',  table: 'companies',             column: 'biz_no' },
+  { migration: '026 감가별도회수', table: 'monthly_depreciations', column: 'cost_separate' },
 ]
 
 function loadEnvLocal(): void {

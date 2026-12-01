@@ -21,6 +21,7 @@ import { splitMargin } from '@/lib/margin'
 import { shiftMonths, monthEnd, workingDayFrom, workingDayOnOrAfter, workingDayOnOrBefore } from '@/lib/date'
 import { makeInvoice, calcVat, commVat, originLabel } from './utils'
 import { NO_DEP, type DeliveryForInvoice, type DepSlice, type InvoiceToCreate } from './types'
+import type { YearEndCarry } from '@/lib/depreciation'
 
 const krw = (n: number) => n.toLocaleString('ko-KR')
 
@@ -43,6 +44,11 @@ export function genSoggae(
   costDep: DepSlice = NO_DEP,
   /** 이 납품월 매출(동국 역발행) 계산서가 감액 발행된 금액 */
   salesDep: DepSlice = NO_DEP,
+  /**
+   * 12월분에만 — 그해 렘코 연말 정리(소괴탄 감가 − 분탄 감가). 렘코 지시로 렘코 매입에서
+   * 품목명 '감가'로 차감한다. 이미 각 달에 3사 배분이 끝난 돈이라 커미션은 건드리지 않는다
+   */
+  yearEndCarry: (YearEndCarry & { year: string }) | null = null,
 ): InvoiceToCreate[] {
   const pid        = deliveries[0].product_id
   const deliveryYM = deliveries[0].year_month
@@ -73,6 +79,15 @@ export function genSoggae(
   const wComm10N = workingDayOnOrBefore(nextM, 10)
 
   const commNote = commissionNote(costDep, salesDep)
+  const carryNet = yearEndCarry?.net ?? 0
+  const costMemo = [
+    costDep.amount > 0
+      ? `렘코 원가 (VAT없음) — ${originLabel(costDep.originYMs)}분 감가 ${krw(costDep.amount)}원 차감`
+      : '렘코 원가 (VAT없음)',
+    ...(yearEndCarry && carryNet !== 0
+      ? [`${yearEndCarry.year}년 연말 정리 '감가' ${carryNet > 0 ? '−' : '+'}${krw(Math.abs(carryNet))}원 (소괴탄 감가 ${krw(yearEndCarry.receive)} − 분탄 감가 ${krw(yearEndCarry.pay)}, 렘코 지시)`]
+      : []),
+  ].join(' / ')
 
   return [
     makeInvoice({
@@ -86,12 +101,10 @@ export function genSoggae(
     }),
     makeInvoice({
       yearMonth: ym, deliveryYearMonth: deliveryYM, productId: pid, deliveryIds: ids,
-      from: '(주)한국에이원', to: '렘코', supply: costTotal - costDep.amount, vat: false,
+      from: '(주)한국에이원', to: '렘코', supply: costTotal - costDep.amount - carryNet, vat: false,
       basisDate: wBasisM, deadline: wDue1N, paymentDue: wDue10N,
       type: 'cost',
-      memo: costDep.amount > 0
-        ? `렘코 원가 (VAT없음) — ${originLabel(costDep.originYMs)}분 감가 ${krw(costDep.amount)}원 차감`
-        : '렘코 원가 (VAT없음)',
+      memo: costMemo,
     }),
     makeInvoice({
       yearMonth: ym, deliveryYearMonth: deliveryYM, productId: pid, deliveryIds: ids,

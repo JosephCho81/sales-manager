@@ -103,10 +103,10 @@ export function parseMonthlyDepInput(raw: MonthlyDepInputRaw): ParsedMonthlyDep 
  * 고르게 하면 뒤바뀐 순간 커미션이 조용히 틀린다.
  *
  * 렘코는 상장을 준비 중이라, 최종 납품처 감가를 렘코가 부담한 형태로 계산서에 찍히면
- * 총액매출이 순액매출로 잡혀 매출 규모가 달라진다. 그래서 **렘코가 상대인 계산서에는
- * 감가를 붙이지 않는다** — 소괴탄 감가는 어느 계산서에서도 차감하지 않고 잔액으로 쌓아
- * 연말에 별도 명목의 계산서 한 장으로 정리한다. 분탄은 동창 매입에서 차감한 금액이
- * 통장에 남으므로 같은 잔액에 반대 방향으로 들어간다.
+ * 총액매출이 순액매출로 잡혀 매출 규모가 달라진다. 그래서 **월중 렘코 계산서에는
+ * 감가를 붙이지 않는다** — 소괴탄 감가는 잔액으로 쌓고, 분탄은 동창 매입에서 차감한
+ * 금액이 통장에 남으므로 같은 잔액에 반대 방향으로 들어간다. 이 잔액은 한 해에 한 번,
+ * 그해 12월분 소괴탄 렘코 매입 계산서에서 '감가'로 차감해 정리한다(YEAR_END_CARRY).
  */
 export type DepPolicy = {
   /** DB products.name 접두어 (AL40은 'AL40고품위알믹스'로 저장돼 있다) */
@@ -121,6 +121,12 @@ export type DepPolicy = {
   carryParty: string | null
   /** 잔액 방향 — receive: 우리가 받을 돈, pay: 우리가 돌려줄 돈 */
   carryDirection: 'receive' | 'pay' | null
+  /**
+   * 매입 계산서 발행 뒤에 들어온 감가를 매입 계산서에서 빼지 않고 한국에이원이 매입처에
+   * 별도 감가 계산서를 발행해 회수할 수 있는가 (행마다 `cost_separate`로 고른다).
+   * 어느 쪽이든 같은 달에 회수되므로 마진·커미션은 같다 — 계산서 장수만 달라진다
+   */
+  costSeparateChoosable: boolean
   /** 입력 화면에 그대로 뿌리는 평문 설명 */
   summary: string
 }
@@ -133,7 +139,8 @@ const DEP_POLICIES: readonly DepPolicy[] = [
     costMonthChosen: false,
     carryParty: '렘코',
     carryDirection: 'pay',
-    summary: '동창 매입 계산서에서 같은 달에 차감합니다. 렘코 매출과 커미션은 총액 그대로 두고, 차감한 금액은 연말에 렘코와 정리합니다.',
+    costSeparateChoosable: false,
+    summary: '동창 매입 계산서에서 같은 달에 차감합니다. 렘코 매출과 커미션은 총액 그대로 두고, 차감한 금액은 그해 12월분 소괴탄 렘코 매입에서 정리합니다.',
   },
   {
     product: 'SOGGAE',
@@ -142,7 +149,8 @@ const DEP_POLICIES: readonly DepPolicy[] = [
     costMonthChosen: false,
     carryParty: '렘코',
     carryDirection: 'receive',
-    summary: '동국제강이 감가를 뺀 금액으로 역발행하므로 매출과 커미션이 그달에 줄어듭니다. 렘코 매입은 전액 그대로 지급하고, 그 차액은 연말에 렘코와 정리합니다.',
+    costSeparateChoosable: false,
+    summary: '동국제강이 감가를 뺀 금액으로 역발행하므로 매출과 커미션이 그달에 줄어듭니다. 렘코 매입은 전액 그대로 지급하고, 그 차액은 그해 12월분 소괴탄 렘코 매입에서 ‘감가’로 차감합니다.',
   },
   {
     product: 'AL30',
@@ -151,6 +159,7 @@ const DEP_POLICIES: readonly DepPolicy[] = [
     costMonthChosen: true,
     carryParty: null,
     carryDirection: null,
+    costSeparateChoosable: false,
     summary: '현대제철이 감가를 뺀 금액으로 역발행하므로 매출과 커미션이 그달에 줄고, 지정한 달의 화림 매입 계산서에서 되돌아옵니다.',
   },
   {
@@ -160,9 +169,58 @@ const DEP_POLICIES: readonly DepPolicy[] = [
     costMonthChosen: true,
     carryParty: null,
     carryDirection: null,
+    costSeparateChoosable: false,
     summary: '현대제철이 감가를 뺀 금액으로 역발행하므로 매출과 커미션이 그달에 줄고, 지정한 달의 화림 매입 계산서에서 되돌아옵니다.',
   },
+  {
+    // 포스코 AL-30(대성금속 매입) — 현대 AL30과 거래처·계산서 구조가 달라 별도 품목.
+    // 이름이 'AL30'으로 시작하면 위 AL30 규칙에 잡히므로 POSCO_ 접두어를 쓴다
+    product: 'POSCO_AL30',
+    salesParty: '포스코',
+    costParty: '대성금속',
+    costMonthChosen: false,
+    carryParty: null,
+    carryDirection: null,
+    costSeparateChoosable: true,
+    summary: '포스코가 발행한 감가 계산서만큼 매출이 줄고, 같은 달 대성금속 매입에서 차감(또는 한국에이원이 대성금속에 별도 감가 계산서 발행)해 회수합니다. 마진·커미션은 변하지 않습니다.',
+  },
 ] as const
+
+/**
+ * 렘코 연말 정리 — 렘코 지시(2026-12-01 사용자 확인).
+ * 그해 소괴탄 감가(받을 돈) − 분탄 감가(돌려줄 돈)를 그해 12월분 소괴탄 렘코 매입
+ * 계산서에서 품목명 '감가'로 차감한다(1월 10일 결제분). 커미션은 움직이지 않는다 —
+ * 이 잔액은 이미 각 달에 3사 배분이 끝난 돈이다.
+ */
+export const YEAR_END_CARRY = { party: '렘코', product: 'SOGGAE', month: '12' } as const
+
+export type YearEndCarry = {
+  /** 우리가 받을 돈(소괴탄) */
+  receive: number
+  /** 우리가 돌려줄 돈(분탄) */
+  pay: number
+  /** receive − pay = 렘코 매입에서 뺄 금액. 음수면 더해진다 */
+  net: number
+}
+
+/**
+ * 한 해의 렘코 연말 정리 금액. settled_at은 보지 않는다 — 이 금액이 곧 정리 계산서이고,
+ * 결제 후 정산완료를 눌렀다고 계산서에서 차감이 사라지면 안 되기 때문이다.
+ */
+export function yearEndCarryFor(
+  rows: Array<{ amount: number | string; year_month: string; productName: string }>,
+  year: string,
+): YearEndCarry {
+  let receive = 0, pay = 0
+  for (const r of rows) {
+    if (r.year_month.slice(0, 4) !== year) continue
+    const policy = depPolicyFor(r.productName)
+    if (policy?.carryParty !== YEAR_END_CARRY.party) continue
+    if (policy.carryDirection === 'receive') receive += Number(r.amount)
+    else pay += Number(r.amount)
+  }
+  return { receive, pay, net: receive - pay }
+}
 
 /**
  * 품목의 감가 규칙. null이면 감가 자동 반영을 지원하지 않는 품목이다
@@ -209,16 +267,20 @@ export function legacyDeliveryDepAllowed(next: unknown, current: number | null):
 /** 감가 한 건이 계산서에 어떻게 반영됐는지 한 줄로 — 목록에 유형 대신 놓는다 */
 export function depEffectLine(
   policy: DepPolicy | null,
-  d: Pick<MonthlyDepreciation, 'sales_deduct_ym' | 'cost_deduct_ym'>,
+  d: Pick<MonthlyDepreciation, 'sales_deduct_ym' | 'cost_deduct_ym'> & { cost_separate?: boolean | null },
 ): string {
   if (!policy) return '자동 반영 미지원'
   const parts: string[] = []
   if (d.sales_deduct_ym) parts.push(`${policy.salesParty} 매출 ${d.sales_deduct_ym}분 감액`)
-  if (d.cost_deduct_ym) parts.push(`${policy.costParty} 매입 ${d.cost_deduct_ym}분 차감`)
+  if (d.cost_deduct_ym) {
+    parts.push(d.cost_separate
+      ? `${policy.costParty}에 ${d.cost_deduct_ym}분 별도 감가 계산서`
+      : `${policy.costParty} 매입 ${d.cost_deduct_ym}분 차감`)
+  }
   if (policy.carryParty) {
     parts.push(policy.carryDirection === 'pay'
-      ? `${policy.carryParty}에 연말 반환`
-      : `${policy.carryParty}에서 연말 회수`)
+      ? `${policy.carryParty}에 연말 반환(12월분 소괴탄 매입에서)`
+      : `${policy.carryParty}에서 연말 회수(12월분 소괴탄 매입에서)`)
   }
   return parts.join(' · ')
 }

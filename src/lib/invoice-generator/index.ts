@@ -7,13 +7,15 @@
  *   BUNTAN (분탄)   → coal.ts
  *   AL40 / AL30     → al30.ts
  *   FESI75 / FESI60 → fesi.ts (입고 건별)
+ *   POSCO_AL30      → posco.ts (대성금속 매입 → 포스코)
  */
 import { shiftMonths } from '@/lib/date'
-import { depPolicyFor } from '@/lib/depreciation'
+import { depPolicyFor, yearEndCarryFor, YEAR_END_CARRY } from '@/lib/depreciation'
 import { genALSeries } from './al-series'
 import { genSoggae, genBuntan } from './coal'
 import { genFeSi } from './fesi'
 import { genAL30 } from './al30'
+import { genPoscoAL30 } from './posco'
 import type { DeliveryForInvoice, InvoiceToCreate } from './types'
 
 export type { DeliveryForInvoice, InvoiceToCreate, InvoiceType, InvoiceRow } from './types'
@@ -26,7 +28,7 @@ export type { InvoiceDrift } from './regen-check'
 
 // 지급일정 표시 순서: AL35B → 소괴탄 → 분탄 → AL40 → AL30 → FeSi
 // AL40 제품명은 DB에서 'AL40고품위알믹스'로 저장됨 — startsWith('AL40')로 비교
-const PRODUCT_ORDER = ['AL35B', 'AL65B', 'SOGGAE', 'BUNTAN', 'AL40고품위알믹스', 'AL30', 'FESI75', 'FESI60']
+const PRODUCT_ORDER = ['AL35B', 'AL65B', 'SOGGAE', 'BUNTAN', 'AL40고품위알믹스', 'AL30', 'FESI75', 'FESI60', 'POSCO_AL30']
 
 export { PRODUCT_ORDER }
 
@@ -66,7 +68,12 @@ export type MonthlyDepInput = {
   cost_deduct_ym: string | null
   /** 감가 반영 매입 계산서의 실제 부가세(실물 세금계산서 값). null = 계산값 사용 */
   cost_vat_actual?: number | null
+  /** true = 매입 계산서에서 빼지 않고 매입처에 별도 감가 계산서 발행 (026, 포스코 AL-30) */
+  cost_separate?: boolean
 }
+
+/** 렘코 연말 정리 계산용 — 그해 소괴탄·분탄 감가 전부 (정산완료 여부 무관) */
+export type CarryDepRow = { amount: number; year_month: string; productName: string }
 
 function slice(
   deps: MonthlyDepInput[],
@@ -92,7 +99,7 @@ function slice(
  */
 function costDepFor(deps: MonthlyDepInput[], productId: string, deliveryYM: string) {
   const match = (md: MonthlyDepInput) =>
-    md.product_id === productId && md.cost_deduct_ym === deliveryYM
+    md.product_id === productId && md.cost_deduct_ym === deliveryYM && !md.cost_separate
   const declared = deps
     .filter(md => match(md) && md.cost_vat_actual !== null && md.cost_vat_actual !== undefined)
     .map(md => Number(md.cost_vat_actual))
@@ -111,6 +118,11 @@ export function generateInvoices(
   deliveries: DeliveryForInvoice[],
   yearMonth: string,
   monthlyDeps: MonthlyDepInput[] = [],
+  /**
+   * 12월분 소괴탄이 있을 때 필수 — 그해 렘코 연말 정리 금액을 렘코 매입에서 뺀다.
+   * 없이 부르면 정리 없는 매입 계산서가 조용히 나가므로 throw 한다
+   */
+  carryRows?: CarryDepRow[],
 ): InvoiceToCreate[] {
   if (deliveries.length === 0) return []
 
@@ -135,12 +147,16 @@ export function generateInvoices(
       // 두 함수 모두 group[0].year_month를 납품월로 사용 — 감가도 동일 기준 매칭
       const pid = group[0].product_id
       const dym = group[0].year_month
-      const gen = name === 'SOGGAE' ? genSoggae : genBuntan
-      result.push(...gen(
-        group, yearMonth,
-        costDepFor(monthlyDeps, pid, dym),
-        salesDepFor(monthlyDeps, pid, dym),
-      ))
+      if (name === 'BUNTAN') {
+        result.push(...genBuntan(group, yearMonth, costDepFor(monthlyDeps, pid, dym), salesDepFor(monthlyDeps, pid, dym)))
+      } else {
+        let carry = null
+        if (name === YEAR_END_CARRY.product && dym.slice(5, 7) === YEAR_END_CARRY.month) {
+          if (!carryRows) throw new Error(`${dym}분 소괴탄은 렘코 연말 정리 금액이 필요합니다 (감가 조회 누락).`)
+          carry = { ...yearEndCarryFor(carryRows, dym.slice(0, 4)), year: dym.slice(0, 4) }
+        }
+        result.push(...genSoggae(group, yearMonth, costDepFor(monthlyDeps, pid, dym), salesDepFor(monthlyDeps, pid, dym), carry))
+      }
     } else if (name.startsWith('AL40') || name === 'AL30') {
       const pid = group[0].product_id
       const dym = group[0].year_month
@@ -151,6 +167,11 @@ export function generateInvoices(
       ))
     } else if (name === 'FESI75' || name === 'FESI60') {
       for (const d of group) result.push(...genFeSi(d, yearMonth))
+    } else if (name === 'POSCO_AL30') {
+      const pid = group[0].product_id
+      const dym = group[0].year_month
+      result.push(...genPoscoAL30(group, yearMonth,
+        monthlyDeps.filter(md => md.product_id === pid && md.sales_deduct_ym === dym)))
     }
   }
 

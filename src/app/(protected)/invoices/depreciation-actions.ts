@@ -62,6 +62,8 @@ export async function upsertMonthlyDepreciation(input: {
    */
   cost_deduct_ym?: string | null
   cost_vat_actual?: string | number | null
+  /** 매입처에 별도 감가 계산서로 회수 — 규칙이 허용하는 품목(포스코 AL-30)에서만 반영된다 */
+  cost_separate?: boolean
 }): Promise<{ error?: string; success?: true }> {
   const auth = await requireOwner()
   if ('error' in auth) return { error: auth.error }
@@ -114,6 +116,8 @@ export async function upsertMonthlyDepreciation(input: {
     sales_deduct_ym: parsed.sales_deduct_ym,
     cost_deduct_ym: parsed.cost_deduct_ym,
     cost_vat_actual: parsed.cost_vat_actual,
+    // 허용 안 된 품목에서 true가 새면 그 품목 계산서 생성부는 이 값을 모르므로 회수가 조용히 사라진다
+    cost_separate: policy.costSeparateChoosable && parsed.cost_deduct_ym !== null && input.cost_separate === true,
   }
   if (input.id && !input.updated_at) {
     return { error: '수정 대상 정보가 오래됐습니다. 새로고침 후 다시 시도하세요.' }
@@ -130,7 +134,7 @@ export async function upsertMonthlyDepreciation(input: {
     }
     // 대상일 컬럼은 023·024에서 만들어졌다 — 코드가 먼저 배포되면 여기로 떨어진다
     if (error.code === '42703') {
-      return { error: `저장에 필요한 컬럼이 DB에 없습니다(${error.message}). 023·024 마이그레이션을 적용하세요.` }
+      return { error: `저장에 필요한 컬럼이 DB에 없습니다(${error.message}). 023·024·026 마이그레이션을 적용하세요.` }
     }
     return { error: error.message }
   }

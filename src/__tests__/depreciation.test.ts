@@ -128,9 +128,9 @@ describe('depPolicyFor / depDeductMonths', () => {
 
   it('depEffectLine — 유형 단어 대신 반영 위치를 평문으로', () => {
     expect(depEffectLine(depPolicyFor('BUNTAN'), { sales_deduct_ym: null, cost_deduct_ym: '2026-07' }))
-      .toBe('동창 매입 2026-07분 차감 · 렘코에 연말 반환')
+      .toBe('동창 매입 2026-07분 차감 · 렘코에 연말 반환(12월분 소괴탄 매입에서)')
     expect(depEffectLine(depPolicyFor('SOGGAE'), { sales_deduct_ym: '2026-08', cost_deduct_ym: null }))
-      .toBe('동국제강 매출 2026-08분 감액 · 렘코에서 연말 회수')
+      .toBe('동국제강 매출 2026-08분 감액 · 렘코에서 연말 회수(12월분 소괴탄 매입에서)')
     expect(depEffectLine(depPolicyFor('AL30'), { sales_deduct_ym: '2026-05', cost_deduct_ym: '2026-07' }))
       .toBe('현대제철 매출 2026-05분 감액 · 화림 매입 2026-07분 차감')
     expect(depEffectLine(null, { sales_deduct_ym: null, cost_deduct_ym: null })).toBe('자동 반영 미지원')

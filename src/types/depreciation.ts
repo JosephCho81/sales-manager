@@ -18,6 +18,11 @@ export interface MonthlyDepreciation {
   cost_deduct_ym: string | null
   /** 감가 반영 매입 계산서의 실제 부가세(실물 세금계산서 값). null = 라인별 절사 계산값 사용 */
   cost_vat_actual: number | null
+  /**
+   * true = 매입 계산서에서 빼지 않고 한국에이원이 매입처에 별도 감가 계산서를 발행해 회수(026).
+   * 규칙이 허용하는 품목(포스코 AL-30)에서만 true가 될 수 있다
+   */
+  cost_separate?: boolean
   created_at: string
   /** 낙관적 잠금 기준 (019) */
   updated_at?: string | null

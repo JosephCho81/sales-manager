@@ -12,6 +12,7 @@ Next.js App Router + Supabase + Tailwind. 서버 컴포넌트(page.tsx)가 데�
 - `src/lib/reconcile.ts` — 실물 계산서 대사 순수 판정(`diffInvoice`, `summarizeReconciliation`, `parseAmountInput`)
 - `src/lib/optimistic.ts` — 낙관적 잠금 공통(`STALE_WRITE_ERROR`, `EditTarget`)
 - `src/lib/delivery-batch.ts` — 입고 저장 행 조립·검증(톤→kg, 계약·기간 검증, 납품월/청구월 유도, 청구월 충돌, 중복 후보)
+- `src/lib/settlement.ts` — 연간 정산 순수 함수(`groupUnpaidCommissions`). 렘코 연말 정리 금액은 `lib/depreciation.ts`의 `yearEndCarryFor` 하나만 쓴다
 - `src/lib/period.ts` + `components/PeriodFilterBar.tsx` — 목록 기간 필터(현재/월/기간/전체) 공용. 낙찰 단가·비용 정산이 쓴다
 - `src/lib/auth.ts` — **서버 전용**. `getSession()`(레이아웃용) / `requireOwner()`(쓰기 가드)
 - `src/lib/account.ts` — 아이디↔이메일 매핑, 표시 이름. 클라이언트에서도 import 가능
@@ -44,6 +45,7 @@ Next.js App Router + Supabase + Tailwind. 서버 컴포넌트(page.tsx)가 데�
 | `/products` | `ProductsClient.tsx` | 품목 마스터 관리 + `HolidayPanel.tsx`(공휴일 CRUD) |
 | `/expenses` | `ExpensesClient.tsx` | 공동 비용 입력·3사 정산. 월/기간/전체 필터 + 월별·지불업체별 합계(`ExpenseMonthlySummary.tsx`, `summarizeByMonth`). 필터는 목록·합계에만, 정산 카드는 항상 미정산 전체 기준. 비용 분류 칸은 없음(전부 접대비 — 사용자 확인 2026-11-02) |
 | `/invoices` | `InvoicesClient.tsx` | 계산서 발행 지시, `DepreciationPanel`·`PaymentDialog`·`ReconcileDialog` 포함 |
+| `/settlement` | `SettlementClient.tsx` | 연간 정산. 금화·나성 미지급 커미션(그해 결제 일정 기준, 일괄 지급 완료 처리 `settlement/actions.ts`) + 렘코 연말 정리 금액·정리 계산서 상태. 공동비용 미정산은 추후(사용자 확인 2026-12-01) |
 | `/login` | `LoginForm.tsx` | 아이디 로그인. 인증은 서버 액션 `login/actions.ts` (쿠키 httpOnly 유지 목적) |
 
 > 인증 가드는 `proxy.ts`(미들웨어, 미로그인 리다이렉트) → `(protected)/layout.tsx`(세션·역할 확인) 2단.
@@ -68,10 +70,10 @@ Next.js App Router + Supabase + Tailwind. 서버 컴포넌트(page.tsx)가 데�
   - 예전엔 보관형/통과형·계산서 회수/통과형·별도 정산 3지 라디오를 담당자가 골랐다. **되돌리지 말 것** — 용어가 화면에서 이해되지 않았고(사용자 피드백 2026-09-11), 뒤바뀌면 커미션이 조용히 틀린다. 세 유형은 두 컬럼 조합에 붙인 이름일 뿐 별개의 정산 수단이 아니다
   - **분탄** `sales=null, cost=year_month`: 동창 매입만 차감, 렘코 매출·커미션은 총액 유지 → 차감액이 통장에 남아 연말 렘코 정리
   - **소괴탄** `sales=year_month, cost=null`: 동국제강이 감가를 뺀 금액으로 역발행해 매출·커미션이 그달에 −. **렘코 매입은 100% 전액 지급하고 어느 계산서에서도 차감하지 않는다**
-    - 이유는 렘코의 상장 준비다. 최종 납품처 감가를 렘코가 부담한 형태로 계산서에 찍히면 총액매출이 순액매출로 잡힌다. 그래서 `costParty: null`이고, 클라이언트가 회수월을 보내도 `depDeductMonths()`가 무시한다 — **렘코가 상대인 계산서에 감가를 붙이는 경로를 다시 만들지 말 것**
+    - 이유는 렘코의 상장 준비다. 최종 납품처 감가를 렘코가 부담한 형태로 계산서에 찍히면 총액매출이 순액매출로 잡힌다. 그래서 `costParty: null`이고, 클라이언트가 회수월을 보내도 `depDeductMonths()`가 무시한다 — **월중 렘코 계산서에 감가를 붙이는 경로를 다시 만들지 말 것** (유일한 예외는 아래 연말 정리)
     - `cost_deduct_ym` NULL의 의미가 015("미지정 = 당월 차감")에서 뒤집혔다(021). 코드에 `cost_deduct_ym ?? year_month` 폴백을 **다시 넣지 말 것** — 넣으면 렘코 매입에서 조용히 이중 차감된다. `MonthlyDepInput`·`MonthlyDepForAnalytics`의 두 월 필드를 필수로 둔 이유도 같다
   - **AL-30 / AL-40** `sales=year_month, cost=합의한 회수월`: 현대제철이 감액 역발행해 마진·커미션이 그달에 −, 회수월 화림 매입에서 + 로 복구. **회수월만이 화면에서 고를 수 있는 유일한 값**이다(`costMonthChosen: true`)
-  - **연말 정리 잔액** → `carryBalances()`가 계산서에 반영되지 않고 쌓인 금액을 거래처별로 모은다(소괴탄 = 받을 돈, 분탄 = 돌려줄 돈, 순액 = 차액). 연말에 **감가가 아닌 다른 명목의 계산서 한 장**으로 정리하며, 그 계산서는 시스템이 만들지 않는다. `pendingRecovery()`는 그와 달리 계산서로 회수되는 건(화림)의 대기 잔액이다
+  - **연말 정리 잔액** → `carryBalances()`가 계산서에 반영되지 않고 쌓인 금액을 거래처별로 모은다(소괴탄 = 받을 돈, 분탄 = 돌려줄 돈, 순액 = 차액). **렘코 지시로(2026-12-01 사용자 확인) 그해 순액을 그해 12월분 소괴탄 렘코 매입 계산서(1/10 결제)에서 품목명 '감가'로 자동 차감**한다(`YEAR_END_CARRY`, `yearEndCarryFor`, `genSoggae`의 `yearEndCarry`). 커미션은 불변(이미 각 달에 배분된 돈). 금액은 settled_at과 무관하게 그해 행 전부 — 결제 후 정산완료를 눌러도 계산서 차감이 사라지면 안 된다. 12월분 소괴탄을 정리 금액 없이 생성하면 `generateInvoices`가 throw (`invoice-data.ts`가 `carryRows`를 조회). `pendingRecovery()`는 그와 달리 계산서로 회수되는 건(화림)의 대기 잔액이다
   - **같은 품목·납품월에 감가가 여러 건 올 수 있다**(매출처가 "몇월 몇일분"으로 나눠 내려보냄 — 2026-09 소괴탄 9/3·9/6). 014의 `UNIQUE (product_id, year_month)`가 2건째부터 막고 있었고 **022에서 제거**했다. 반영은 원래부터 합산(`index.ts`의 `slice()`, 배지·산식, analytics 모두 행 단위) — 다시 유니크 제약을 걸지 말 것
   - **`target_delivery_date`(023·024)는 매출처가 지정한 "몇월 몇일분"이다.** 통보받은 날이 아니다(023의 `notified_on`이라는 이름이 틀려 024에서 바꿨다). 그 월은 `year_month`와 항상 같으므로 **서버가 대상일에서 `year_month`를 유도한다** — 담당자에게 같은 값을 두 번 묻지 않는다. 분탄처럼 월 단위로 일괄 통보되는 감가는 대상일이 NULL이고 귀속월만 받는다
   - **감가 입력 경로는 감가 패널 하나뿐이다 — 입고 건별 감가(`deliveries.depreciation_amount`)를 다시 열지 말 것.** 건별 감가는 `coal.ts`에서 매출·매입을 **둘 다** 깎는 구 방식이라, 소괴탄에 쓰면 렘코 매입까지 차감되고(렘코 상장 규칙 위반) 패널에도 같은 금액을 넣으면 매출이 두 번 깎인다. 2026-10 소괴탄 83,108원이 양쪽에 입력돼 실제로 발생했다. 입고 폼은 과거 값이 있을 때만 칸을 보여주고(삭제용), 서버 `deliveries/actions.ts`가 `legacyDeliveryDepAllowed()`로 새 값·금액 변경을 거부한다. 2026-03·04 소괴탄, 2026-05 분탄의 과거 건별 값은 구 방식으로 이미 발행된 것이라 그대로 둔다
@@ -80,13 +82,14 @@ Next.js App Router + Supabase + Tailwind. 서버 컴포넌트(page.tsx)가 데�
   - **입고는 월말에 일괄 입력한다.** 그래서 감가가 납품 기록보다 먼저 들어오는 게 정상이다 — "귀속월에 납품이 없으면 저장 거부" 같은 검증을 넣지 말 것(사용자 확인 2026-09-11)
   - 단 `cost_vat_actual`은 계산서 **한 장**의 세액이라 합산 불가 — 같은 차감월 감가 중 한 건에만 넣는다. 둘 이상이면 `costDepFor()`가 계산값으로 폴백하고, 패널이 `vatActualConflicts()`로 빨간 경고를 띄운다. 매입 차감이 없는 품목(소괴탄)은 넣을 계산서가 없어 입력칸 자체를 숨긴다
   - 이 구분을 계산서 생성부에 전달하는 게 `DepSlice.marginAmount`(types.ts) — **amount는 계산서에서 뺄 금액, marginAmount는 3사 배분에 반영할 금액**. 분탄은 0. 기본값을 두면 한쪽이 조용히 틀리므로 필수 필드다
-  - 자동 반영 지원 품목은 `supportsDepreciation()`(index.ts) = `depPolicyFor()`가 규칙을 돌려주는 품목 = 소괴탄·분탄·AL-30·AL-40. AL35B·AL65B·FeSi는 매입 계산서가 여러 장/건별이라 어느 장에서 뺄지 미확정 — UI에서 비활성 + 서버 액션이 거부한다. **규칙을 열려면 `DEP_POLICIES`에 항목을 추가하면 된다**(목록을 따로 두면 규칙과 어긋난다)
+  - 자동 반영 지원 품목은 `supportsDepreciation()`(index.ts) = `depPolicyFor()`가 규칙을 돌려주는 품목 = 소괴탄·분탄·AL-30·AL-40·포스코 AL-30. AL35B·AL65B·FeSi는 매입 계산서가 여러 장/건별이라 어느 장에서 뺄지 미확정 — UI에서 비활성 + 서버 액션이 거부한다. **규칙을 열려면 `DEP_POLICIES`에 항목을 추가하면 된다**(목록을 따로 두면 규칙과 어긋난다)
   - 2026-08 소괴탄 감가 212,078원이 분탄 product_id로 저장돼 동창 매입에서 차감된 사고가 있었다. 품목 선택 없는 전용 패널이 원인 — 다시 품목별 패널로 되돌리지 말 것
   - **패널 전체가 기본 접힘이다** — 이 페이지의 주인공은 계산서 목록이지 감가가 아니다. 펼치면 잔액 카드와 입력 폼이 먼저 나오고, 등록 내역은 그 안에서 한 번 더 접힌다(품목 단위, 접힌 줄은 품목·건수·합계). 감가가 쌓이면 행만 늘어나 계산서 표를 밀어낸다(사용자 피드백 2026-09-11)
   - **상단 미정산 감가는 회색 한 줄**이다(`InvoicesClient.tsx`). 빨간 경고 박스로 되돌리지 말 것 — 계산서 표보다 먼저 눈에 들어와 페이지 주목도가 뒤집힌다. 내역과 구성은 패널 안에 있으므로 여기엔 금액만 둔다
   - 패널의 각 감가 행 아래에 **그 감가가 실제 반영된 계산서의 배지·산식**을 붙인다(`depImpactsFor`) — 단 `<details>`로 **기본 접힘**. 감가가 여러 건이면 산식이 목록을 덮는다. 표를 스크롤하지 않고 "어느 품목 감가가 어느 계산서를 얼마로 바꿨는지"를 한 곳에서 확인하기 위한 것
   - **계산서 표에는 `badge.short` 한 줄만** 놓는다(전체 문구는 `badge.text` → title 툴팁, 산식은 툴팁과 감가 패널). 표에 산식 블록을 펼치면 행이 4줄로 늘어나 어느 줄에 뭐가 있는지 안 보인다 — 되돌리지 말 것
   - **매출이 여러 장인 품목(AL30 10일 단위 3구간)은 마지막 발행 구간 1장에만 감가가 반영된다**(`al30.ts`의 lastSale). 배지·산식도 그 1장에만 붙여야 하므로 `salesDepTargetIds(invoices)`를 만들어 `depBadgeFor`/`depBreakdownFor`에 넘긴다 — 안 넘기면 차감되지 않은 나머지 2장도 차감된 것처럼 보인다
+- **포스코 AL-30** → 별도 품목 `POSCO_AL30`(대성금속 매입 → 한국에이원 → 포스코, 2026-11 테스트 물량 90.06톤). 이름이 `AL30`으로 시작하면 현대 AL30 규칙(`depPolicyFor` 접두어 매칭)에 잡히므로 바꾸지 말 것. 계산서는 `invoice-generator/posco.ts`: 매출 정방향 총액, **감가는 포스코 발행 감가 계산서로 따로**(한국에이원→포스코, 1건 1장), 대성 매입은 발행 전 감가를 차감, 발행 뒤 감가(`monthly_depreciations.cost_separate`, 026)는 한국에이원→대성 별도 감가 계산서. 감가는 전액 대성 부담 → 마진·커미션 불변(매출 감액월·매입 회수월이 납품월과 다르면 throw). 결제 조건 미정이라 기준일·지급일은 납품월 말일. 2026-11 실물: 매출 27,468,300 / 포스코 감가 322,460·304,259·1,151,192 / 대성 매입 25,490,681(총 28,039,749) / 대성 감가 1,151,192 / 커미션 450,300×2(미지급 → 연간 정산)
 - **매입단가 2개 품목(AL40·AL30·AL35B)** → 같은 납품을 **매입단가별로 2건 입력**한다(매출단가는 단일). 현대 AL40·AL30은 물량 반반, **AL35B(2026-07~, 화림)는 화림 매입 실톤수대로 배분**(예: 2026-07 = 236,500원 × 202.905톤 + 330,000원 × 130.846톤). 두 계약의 `invoice_month_offset`을 **반드시 같게** 둘 것 — 다르면 `invoice_month`가 갈려 analytics에서 한쪽이 통째로 누락된다. 집계·계산서 모두 `invoice_month` 하나로만 판단하며 품목별 특수 분기는 없다. 계약 등록은 `contracts/validate.ts`가 `cost_price`가 다르면 기간 겹침을 허용하므로 그대로 2건 등록 가능
   - **AL 시리즈 3사 배분은 계산서에 적히는 금액(반올림 후)의 차액을 한 번만 나눈다**(`al-series.ts`). 금화→한국에이원 = `매입총액 + splitMargin(매출총액−매입총액).geumhwa`, 나성 커미션 = `.raseong`. 세 계산서가 서로 물려 있으므로 회사별로 다른 식을 쓰면 안 된다
     - 예전 금화 공식 `(원가 + floor(톤당마진/3)) × 톤`을 **되돌리지 말 것** — 톤당 절사분(최대 0.67원/톤)이 톤수만큼 쌓여 금화가 손해를 본다. 2026-07 AL35B(333.751톤)에서 155원 차이가 나 발행 직전에 발견됐다. 라인별 마진(`Math.round`) 합으로 나누는 것도 안 된다 — 매출−매입과 1원 어긋난다
@@ -110,4 +113,4 @@ Next.js App Router + Supabase + Tailwind. 서버 컴포넌트(page.tsx)가 데�
   - 이 조건을 넓히지 말 것 — 2026-04~07은 금화 AL 공식·석탄 커미션 지급일 규칙이 나중에 바뀌어 지금 계산과 다르지만, 저장값이 실제 발행·결제된 계산서다. 재생성하면 발행분과 어긋난다(2026-11-02 실데이터로 확인: 04~07 차이 있음·배너 0건, 08~11 차이 0)
   - 입력 변경 시각은 입고·계약 `updated_at`, 감가 `updated_at`, 커미션 `created_at`, 입고 삭제는 `audit_log`(`before->>invoice_month`). FeSi 환율은 시각 컬럼이 없어 감지 안 됨
   - `replaceInvoices`는 삭제→삽입→복원이 트랜잭션이 아니다. 복원 실패는 이제 오류로 알리고, 보존 대상 원본을 `audit_log.before.preserved`에 남긴다. 원자화하려면 DB 함수(RPC) 마이그레이션이 필요 — 적용 전 배포 금지
-- **테스트** → `src/__tests__/` (`npm test`). 계산 로직 `margin.test.ts`·`invoice-generator.test.ts`, 지급일·공휴일 `date.test.ts`, 실물 대사 `reconcile.test.ts`, 입고 일괄 저장 `delivery-batch.test.ts`, 기간 필터·비용 월별 합계 `period.test.ts`, 재생성 감지 `regen-check.test.ts`
+- **테스트** → `src/__tests__/` (`npm test`). 계산 로직 `margin.test.ts`·`invoice-generator.test.ts`, 지급일·공휴일 `date.test.ts`, 실물 대사 `reconcile.test.ts`, 입고 일괄 저장 `delivery-batch.test.ts`, 기간 필터·비용 월별 합계 `period.test.ts`, 재생성 감지 `regen-check.test.ts`, 연간 정산 `settlement.test.ts`
