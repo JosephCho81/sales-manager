@@ -57,7 +57,7 @@ export default function SettlementClient({ year, parties, carry, today }: {
   return (
     <div className="p-4 md:p-6 max-w-5xl">
       <div className="mb-5 flex items-center gap-3">
-        <h1 className="text-lg font-bold text-gray-900">연간 정산</h1>
+        <h1 className="text-lg font-bold text-gray-900">미결 정산</h1>
         <div className="ml-auto flex items-center gap-1 text-sm">
           <button onClick={() => router.push(`/settlement?year=${y - 1}`)} className="px-2 py-1 rounded hover:bg-gray-100">◀</button>
           <span className="tabular-nums font-medium">{year}년</span>

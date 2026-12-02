@@ -45,7 +45,7 @@ Next.js App Router + Supabase + Tailwind. 서버 컴포넌트(page.tsx)가 데�
 | `/products` | `ProductsClient.tsx` | 품목 마스터 관리 + `HolidayPanel.tsx`(공휴일 CRUD) |
 | `/expenses` | `ExpensesClient.tsx` | 공동 비용 입력·3사 정산. 월/기간/전체 필터 + 월별·지불업체별 합계(`ExpenseMonthlySummary.tsx`, `summarizeByMonth`). 필터는 목록·합계에만, 정산 카드는 항상 미정산 전체 기준. 비용 분류 칸은 없음(전부 접대비 — 사용자 확인 2026-11-02) |
 | `/invoices` | `InvoicesClient.tsx` | 계산서 발행 지시, `DepreciationPanel`·`PaymentDialog`·`ReconcileDialog` 포함 |
-| `/settlement` | `SettlementClient.tsx` | 연간 정산. 금화·나성 미지급 커미션(그해 결제 일정 중 **지급일이 지난 것만** — 지급일 전은 정상 일정이라 제외, 사용자 확인 2026-12-01. 일괄 지급 완료 처리 `settlement/actions.ts`) + 렘코 연말 정리 금액·정리 계산서 상태. 공동비용 미정산은 추후(사용자 확인 2026-12-01) |
+| `/settlement` | `SettlementClient.tsx` | 미결 정산(구 연간 정산). 금화·나성 미지급 커미션(그해 결제 일정 중 **지급일이 지난 것만** — 지급일 전은 정상 일정이라 제외, 사용자 확인 2026-12-01. 일괄 지급 완료 처리 `settlement/actions.ts`) + 렘코 연말 정리 금액·정리 계산서 상태. 공동비용 미정산은 추후(사용자 확인 2026-12-01) |
 | `/login` | `LoginForm.tsx` | 아이디 로그인. 인증은 서버 액션 `login/actions.ts` (쿠키 httpOnly 유지 목적) |
 
 > 인증 가드는 `proxy.ts`(미들웨어, 미로그인 리다이렉트) → `(protected)/layout.tsx`(세션·역할 확인) 2단.
